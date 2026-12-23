@@ -19,14 +19,15 @@ $baseUrl = Database::getBaseUrl();
     <title>Dashboard Properti — Admin CMS</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars($baseUrl) ?>/assets/css/app.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(Database::assetUrl('assets/css/app.css')) ?>">
     <script>
         window.CSRF_TOKEN = <?= json_encode($csrfToken) ?>;
         window.ADMIN_API = <?= json_encode($baseUrl . '/api/admin') ?>;
+        window.ADMIN_IS_SUPER = <?= json_encode(!empty($admin['is_super'])) ?>;
         window.ADMIN_PERMISSIONS = <?= json_encode($admin['permissions'] ?? []) ?>;
         window.ADMIN_FULL_NAME = <?= json_encode($admin['full_name'] ?? '') ?>;
     </script>
-    <script src="<?= htmlspecialchars($baseUrl) ?>/assets/js/admin-app.js"></script>
+    <script src="<?= htmlspecialchars(Database::assetUrl('assets/js/admin-app.js')) ?>"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen" x-data="adminDashboardApp()" x-init="init()">
@@ -56,10 +57,17 @@ $baseUrl = Database::getBaseUrl();
                             User &amp; Role
                         </a>
                     <?php endif; ?>
+                    <a href="settings.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+                        Branding &amp; Akun
+                    </a>
                 </nav>
             </div>
 
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2.5">
+                <a href="<?= htmlspecialchars($baseUrl) ?>/form.php?token=__preview__" target="_blank"
+                   class="hidden lg:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold transition">
+                    👁 Preview Form
+                </a>
                 <span class="hidden md:inline text-xs text-slate-500">
                     Halo, <strong class="text-slate-800"><?= htmlspecialchars($admin['full_name']) ?></strong>
                     <span class="ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold"><?= htmlspecialchars($admin['role_name'] ?? 'Admin') ?></span>
@@ -85,15 +93,19 @@ $baseUrl = Database::getBaseUrl();
                 <h1 class="text-2xl font-bold text-slate-900">Registrasi Properti</h1>
                 <p class="text-xs text-slate-500 mt-1">Buat link registrasi unik untuk setiap properti, bagikan ke pemilik, dan pantau hasil inputannya.</p>
             </div>
-            <div class="flex items-center gap-2.5">
-                <a x-show="hasPerm('registrations.export')" href="<?= htmlspecialchars($baseUrl) ?>/api/admin/export.php?all=1"
-                   class="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition">
-                    ⬇ Export Semua (Excel/CSV)
-                </a>
-                <button type="button" x-show="hasPerm('registrations.create')" @click="openCreateModal()"
-                        class="px-5 py-2.5 rounded-xl bg-[#003580] hover:bg-blue-900 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
-                    + Buat Link Registrasi Baru
-                </button>
+            <div class="flex flex-wrap items-center gap-2.5">
+                <?php if (Rbac::hasPermission($admin, 'registrations.export')): ?>
+                    <a href="<?= htmlspecialchars($baseUrl) ?>/api/admin/export.php?all=1"
+                       class="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition">
+                        ⬇ Export Semua (Excel/CSV)
+                    </a>
+                <?php endif; ?>
+                <?php if (Rbac::hasPermission($admin, 'registrations.create')): ?>
+                    <button type="button" @click="openCreateModal()"
+                            class="px-5 py-2.5 rounded-xl bg-[#003580] hover:bg-blue-900 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
+                        + Buat Link Registrasi Baru
+                    </button>
+                <?php endif; ?>
             </div>
         </div>
 
@@ -169,6 +181,10 @@ $baseUrl = Database::getBaseUrl();
                                         <span x-text="item.client_name || 'PIC belum diisi'"></span>
                                         <span x-show="item.client_whatsapp" x-text="' · ' + item.client_whatsapp"></span>
                                     </div>
+                                    <div class="text-[10px] text-slate-400 mt-1 flex flex-wrap gap-2">
+                                        <span x-show="item.last_autosave_at" x-text="'Update: ' + item.last_autosave_at"></span>
+                                        <span x-show="!item.last_autosave_at" x-text="'Dibuat: ' + item.created_at"></span>
+                                    </div>
                                 </td>
                                 <td class="px-5 py-4">
                                     <span class="inline-flex px-2.5 py-1 rounded-full text-[11px] font-bold border"
@@ -190,8 +206,8 @@ $baseUrl = Database::getBaseUrl();
                                             📋 Copy Link
                                         </button>
                                         <a :href="getWhatsAppShareUrl(item)" target="_blank"
-                                           class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold">
-                                            WhatsApp
+                                           class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold"
+                                           x-text="item.status === 'draft' ? 'Follow-up WA' : 'WhatsApp'">
                                         </a>
                                         <a :href="item.share_url" target="_blank"
                                            class="px-2 py-1.5 rounded-lg text-slate-500 hover:text-[#003580]" title="Buka Form">
@@ -204,14 +220,25 @@ $baseUrl = Database::getBaseUrl();
                                        class="inline-block px-3 py-1.5 rounded-lg bg-[#003580] hover:bg-blue-900 text-white font-semibold">
                                         Lihat Data
                                     </a>
-                                    <button type="button" x-show="item.is_locked && hasPerm('registrations.verify')" @click="openRevisionModal(item)"
-                                            class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer">
-                                        Revisi
-                                    </button>
-                                    <button type="button" x-show="hasPerm('registrations.delete')" @click="openDeleteModal(item)"
-                                            class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer">
-                                        Hapus
-                                    </button>
+                                    <?php if (Rbac::hasPermission($admin, 'registrations.create')): ?>
+                                        <button type="button" @click="openEditModal(item)"
+                                                class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
+                                                title="Edit Nama Properti / Kontak PIC">
+                                            Edit
+                                        </button>
+                                    <?php endif; ?>
+                                    <?php if (Rbac::hasPermission($admin, 'registrations.verify')): ?>
+                                        <button type="button" x-show="item.is_locked" @click="openRevisionModal(item)"
+                                                class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer">
+                                            Revisi
+                                        </button>
+                                    <?php endif; ?>
+                                    <?php if (Rbac::hasPermission($admin, 'registrations.delete')): ?>
+                                        <button type="button" @click="openDeleteModal(item)"
+                                                class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer">
+                                            Hapus
+                                        </button>
+                                    <?php endif; ?>
                                 </td>
                             </tr>
                         </template>
@@ -315,6 +342,44 @@ $baseUrl = Database::getBaseUrl();
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Edit Property / PIC Info -->
+    <div x-show="showEditModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-lg overflow-hidden">
+            <div class="px-6 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="font-bold text-slate-900 text-sm">Edit Informasi Properti &amp; Kontak PIC</h3>
+                <button type="button" @click="showEditModal = false" class="text-slate-400 hover:text-slate-700 font-bold cursor-pointer">✕</button>
+            </div>
+            <form @submit.prevent="submitEditInfo()" class="p-6 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Properti *</label>
+                    <input type="text" x-model="editForm.property_name" required class="form-input">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Pemilik / PIC</label>
+                        <input type="text" x-model="editForm.client_name" class="form-input">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">No. WhatsApp PIC</label>
+                        <input type="text" x-model="editForm.client_whatsapp" class="form-input">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Email PIC</label>
+                    <input type="email" x-model="editForm.client_email" class="form-input">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan Pengantar untuk Klien</label>
+                    <textarea rows="2" x-model="editForm.admin_note" class="form-input"></textarea>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" @click="showEditModal = false" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Batal</button>
+                    <button type="submit" :disabled="savingEdit" class="px-5 py-2 rounded-xl bg-[#003580] text-white text-xs font-semibold cursor-pointer">Simpan Perubahan</button>
+                </div>
+            </form>
         </div>
     </div>
 

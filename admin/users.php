@@ -21,12 +21,12 @@ $baseUrl = Database::getBaseUrl();
     <title>Manajemen User &amp; Role (RBAC) — Admin CMS</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars($baseUrl) ?>/assets/css/app.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(Database::assetUrl('assets/css/app.css')) ?>">
     <script>
         window.CSRF_TOKEN = <?= json_encode($csrfToken) ?>;
         window.ADMIN_API = <?= json_encode($baseUrl . '/api/admin') ?>;
     </script>
-    <script src="<?= htmlspecialchars($baseUrl) ?>/assets/js/admin-app.js"></script>
+    <script src="<?= htmlspecialchars(Database::assetUrl('assets/js/admin-app.js')) ?>"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen" x-data="adminUsersApp()" x-init="init()">
@@ -53,6 +53,9 @@ $baseUrl = Database::getBaseUrl();
                     <?php endif; ?>
                     <a href="users.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-50 text-[#003580]">
                         User &amp; Role
+                    </a>
+                    <a href="settings.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+                        Branding &amp; Akun
                     </a>
                 </nav>
             </div>

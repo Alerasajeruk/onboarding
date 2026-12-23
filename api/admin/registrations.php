@@ -132,7 +132,6 @@ try {
     }
 
     if ($method === 'PUT' || $method === 'PATCH') {
-        Rbac::requirePermissionApi($admin, 'registrations.verify');
         $input  = Response::getJsonInput();
         $id     = (int) ($input['id'] ?? 0);
         $action = $input['action'] ?? '';
@@ -142,6 +141,31 @@ try {
         }
 
         $now = date('Y-m-d H:i:s');
+
+        if ($action === 'edit_info') {
+            Rbac::requirePermissionApi($admin, 'registrations.create');
+            $propName = trim((string) ($input['property_name'] ?? ''));
+            if ($propName === '') {
+                Response::jsonError('Nama properti tidak boleh kosong.', 400);
+            }
+            $stmt = $pdo->prepare(
+                'UPDATE registrations
+                 SET property_name = ?, client_name = ?, client_whatsapp = ?, client_email = ?, admin_note = ?, updated_at = ?
+                 WHERE id = ?'
+            );
+            $stmt->execute([
+                $propName,
+                trim((string) ($input['client_name'] ?? '')) ?: null,
+                trim((string) ($input['client_whatsapp'] ?? '')) ?: null,
+                trim((string) ($input['client_email'] ?? '')) ?: null,
+                trim((string) ($input['admin_note'] ?? '')) ?: null,
+                $now,
+                $id,
+            ]);
+            Response::jsonSuccess(null, 'Informasi properti & kontak PIC berhasil diperbarui.');
+        }
+
+        Rbac::requirePermissionApi($admin, 'registrations.verify');
         if ($action === 'request_revision') {
             $note = trim((string) ($input['revision_note'] ?? ''));
             $stmt = $pdo->prepare(

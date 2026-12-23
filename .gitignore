@@ -6,9 +6,10 @@ config/installed.lock
 database/*.sqlite
 database/*.db
 
-# Uploaded client documents (keep folder structure & .htaccess only)
+# Uploaded client documents & branding logos (keep folder structure & .htaccess only)
 uploads/documents/*
 !uploads/documents/.gitkeep
+uploads/branding/*
 
 # Logs & OS & Archives
 *.zip

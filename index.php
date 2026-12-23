@@ -6,6 +6,7 @@
  */
 
 require_once __DIR__ . '/core/Database.php';
+Database::sendNoCacheHeaders();
 
 if (!Database::isInstalled()) {
     header('Location: install.php');
@@ -32,7 +33,7 @@ if (!empty($_GET['token'])) {
     <title>Property Registration Portal</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="assets/css/app.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(Database::assetUrl('assets/css/app.css')) ?>">
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col justify-between">
     <header class="bg-white border-b border-slate-200">

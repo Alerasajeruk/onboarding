@@ -13,6 +13,17 @@ function propertyFormApp() {
         errorFieldKeys: {},
 
         registration: {},
+        settings: {
+            brand_name: 'Property Registration',
+            brand_tagline: 'Booking.com Property Data Requirement',
+            brand_logo_url: '',
+            primary_color: '#003580',
+            support_whatsapp: '',
+            support_label: 'Butuh Bantuan?',
+            welcome_headline: 'Formulir Pengumpulan Data & Dokumen Properti',
+            welcome_subtext: 'Isi setiap kolom yang relevan dalam satu halaman ini. Seluruh isian tersimpan otomatis sehingga Anda bisa menutup dan melanjutkannya kapan saja.',
+            thankyou_message: 'Terima kasih! Data Anda telah kami terima dan sedang diverifikasi oleh tim kami.',
+        },
         sections: [],
         openSections: {},
         activeSectionCode: 'A',
@@ -61,6 +72,12 @@ function propertyFormApp() {
 
                 const d = json.data;
                 this.registration = d.registration || {};
+                if (d.settings) {
+                    this.settings = { ...this.settings, ...d.settings };
+                }
+                if (this.settings.primary_color) {
+                    document.documentElement.style.setProperty('--brand-primary', this.settings.primary_color);
+                }
                 this.sections = d.sections || [];
                 this.answers = this.normalizeAnswers(d.answers || {});
                 this.rooms = Array.isArray(d.rooms) && d.rooms.length > 0 ? d.rooms : [this.createEmptyRoom()];
@@ -280,9 +297,24 @@ function propertyFormApp() {
             }
         },
 
+        toggleAllSections(openState) {
+            this.sections.forEach(sec => {
+                this.openSections[sec.section_key] = openState;
+            });
+        },
+
+        getSupportWaUrl() {
+            let phone = String(this.settings.support_whatsapp || '').replace(/\D/g, '');
+            if (!phone) return '';
+            if (phone.startsWith('0')) phone = '62' + phone.slice(1);
+            const prop = this.registration.property_name || 'Properti Saya';
+            const text = encodeURIComponent(`Halo, saya membutuhkan bantuan terkait pengisian formulir registrasi properti *${prop}*.`);
+            return `https://wa.me/${phone}?text=${text}`;
+        },
+
         // Debounced Auto-Save
         scheduleAutoSave() {
-            if (this.registration.is_locked) return;
+            if (this.registration.is_locked || this.registration.is_preview) return;
             this.syncRatesWithRooms();
             this.saveState = 'saving';
             if (this.saveTimer) clearTimeout(this.saveTimer);
@@ -292,7 +324,7 @@ function propertyFormApp() {
         },
 
         async performAutoSave() {
-            if (this.registration.is_locked) return;
+            if (this.registration.is_locked || this.registration.is_preview) return;
             try {
                 const res = await fetch(`${this.apiBase}/form_autosave.php`, {
                     method: 'POST',

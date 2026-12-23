@@ -9,6 +9,7 @@ class Auth
 {
     public static function startSession(): void
     {
+        Database::sendNoCacheHeaders();
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
@@ -56,6 +57,7 @@ class Auth
                 'full_name'   => $row['full_name'] ?? $row['username'],
                 'role_id'     => $rbac['role_id'],
                 'role_name'   => $rbac['role_name'],
+                'is_super'    => $rbac['is_super'],
                 'permissions' => $rbac['permissions'],
             ];
         } catch (Throwable $e) {

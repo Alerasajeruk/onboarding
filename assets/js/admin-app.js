@@ -49,9 +49,22 @@ function adminDashboardApp() {
         deleteError: '',
         deleting: false,
 
+        // Edit Property / PIC Info Modal
+        showEditModal: false,
+        savingEdit: false,
+        editForm: {
+            id: 0,
+            property_name: '',
+            client_name: '',
+            client_whatsapp: '',
+            client_email: '',
+            admin_note: '',
+        },
+
         toastMsg: '',
 
         hasPerm(p) {
+            if (window.ADMIN_IS_SUPER) return true;
             return Array.isArray(window.ADMIN_PERMISSIONS) && window.ADMIN_PERMISSIONS.includes(p);
         },
 
@@ -138,9 +151,58 @@ function adminDashboardApp() {
                 phone = '62' + phone.slice(1);
             }
             const greeting = item.client_name ? `Halo ${item.client_name},` : 'Halo,';
-            const text = `${greeting}\n\nBerikut adalah link formulir pendaftaran properti *${item.property_name}* untuk persiapan aktivasi Booking.com:\n\n${item.share_url}\n\nData Anda akan tersimpan otomatis saat diisi. Terima kasih!`;
+            let text = '';
+
+            if (item.status === 'draft' && item.progress_percent > 0) {
+                text = `${greeting}\n\nPengisian formulir registrasi properti *${item.property_name}* saat ini sudah mencapai *${item.progress_percent}%*.\n\nAnda dapat melanjutkan pengisian kapan saja melalui link berikut (data sebelumnya sudah tersimpan otomatis):\n${item.share_url}\n\nHubungi kami jika membutuhkan bantuan. Terima kasih!`;
+            } else if (item.status === 'revision_needed') {
+                const rev = item.revision_note ? `\nCatatan: _${item.revision_note}_\n` : '';
+                text = `${greeting}\n\nMohon bantuan untuk melengkapi/merevisi beberapa data pada formulir properti *${item.property_name}*.${rev}\nSilakan buka kembali melalui link berikut:\n${item.share_url}\n\nTerima kasih!`;
+            } else if (item.status === 'verified') {
+                text = `${greeting}\n\nTerima kasih! Seluruh data & dokumen registrasi properti *${item.property_name}* telah selesai kami verifikasi untuk proses onboarding Booking.com.\n\nArsip formulir Anda:\n${item.share_url}`;
+            } else {
+                text = `${greeting}\n\nBerikut adalah link formulir pendaftaran properti *${item.property_name}* untuk persiapan aktivasi Booking.com:\n\n${item.share_url}\n\nData Anda akan tersimpan otomatis saat diisi. Terima kasih!`;
+            }
+
             const encoded = encodeURIComponent(text);
             return phone ? `https://wa.me/${phone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+        },
+
+        openEditModal(item) {
+            this.editForm = {
+                id: item.id,
+                property_name: item.property_name || '',
+                client_name: item.client_name || '',
+                client_whatsapp: item.client_whatsapp || '',
+                client_email: item.client_email || '',
+                admin_note: item.admin_note || '',
+            };
+            this.showEditModal = true;
+        },
+
+        async submitEditInfo() {
+            if (!this.editForm.property_name.trim() || this.savingEdit) return;
+            this.savingEdit = true;
+            try {
+                const res = await fetch(`${window.ADMIN_API}/registrations.php`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': window.CSRF_TOKEN,
+                    },
+                    body: JSON.stringify({ ...this.editForm, action: 'edit_info' }),
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    this.showEditModal = false;
+                    this.showToast('Info properti & PIC diperbarui.');
+                    await this.fetchRegistrations();
+                } else {
+                    alert(json.message || 'Gagal menyimpan perubahan.');
+                }
+            } finally {
+                this.savingEdit = false;
+            }
         },
 
         openRevisionModal(item) {
@@ -697,6 +759,122 @@ function adminUsersApp() {
                 this.showToast('Role dihapus.');
             } else {
                 alert(json.message || 'Gagal menghapus role.');
+            }
+        },
+
+        showToast(msg) {
+            this.toastMsg = msg;
+            setTimeout(() => {
+                if (this.toastMsg === msg) this.toastMsg = '';
+            }, 3000);
+        },
+    };
+}
+
+
+function adminSettingsApp() {
+    return {
+        loading: true,
+        saving: false,
+        uploadingLogo: false,
+        savingPw: false,
+        toastMsg: '',
+        settings: {
+            brand_name: 'Property Registration',
+            brand_tagline: 'Booking.com Property Data Requirement',
+            brand_logo_url: '',
+            primary_color: '#003580',
+            support_whatsapp: '',
+            support_label: 'Butuh Bantuan?',
+            welcome_headline: '',
+            welcome_subtext: '',
+            thankyou_message: '',
+        },
+        pwForm: {
+            current_password: '',
+            new_password: '',
+        },
+        colorPresets: [
+            { name: 'Booking Navy', hex: '#003580' },
+            { name: 'Emerald Resort', hex: '#047857' },
+            { name: 'Royal Indigo', hex: '#3730a3' },
+            { name: 'Luxury Charcoal', hex: '#1e293b' },
+            { name: 'Terracotta Villa', hex: '#9a3412' },
+        ],
+
+        async init() {
+            const res = await fetch(`${window.ADMIN_API}/settings.php?_t=${Date.now()}`, { cache: 'no-store' });
+            if (res.status === 401) { window.location.href = 'login.php'; return; }
+            const json = await res.json();
+            if (json.success && json.data?.settings) {
+                this.settings = { ...this.settings, ...json.data.settings };
+            }
+            this.loading = false;
+        },
+
+        async uploadLogo(event) {
+            const file = event.target.files?.[0];
+            if (!file) return;
+            this.uploadingLogo = true;
+            const fd = new FormData();
+            fd.append('logo_file', file);
+            try {
+                const res = await fetch(`${window.ADMIN_API}/settings.php`, {
+                    method: 'POST',
+                    headers: { 'X-CSRF-Token': window.CSRF_TOKEN },
+                    body: fd,
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    this.settings.brand_logo_url = json.data.brand_logo_url;
+                    this.showToast('Logo berhasil diupload!');
+                } else {
+                    alert(json.message || 'Gagal upload logo.');
+                }
+            } finally {
+                this.uploadingLogo = false;
+                event.target.value = '';
+            }
+        },
+
+        async saveBranding() {
+            if (this.saving) return;
+            this.saving = true;
+            try {
+                const res = await fetch(`${window.ADMIN_API}/settings.php`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                    body: JSON.stringify({ action: 'save_branding', settings: this.settings }),
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    this.showToast('Pengaturan branding berhasil disimpan!');
+                } else {
+                    alert(json.message || 'Gagal menyimpan pengaturan.');
+                }
+            } finally {
+                this.saving = false;
+            }
+        },
+
+        async changeMyPassword() {
+            if (this.savingPw) return;
+            this.savingPw = true;
+            try {
+                const res = await fetch(`${window.ADMIN_API}/settings.php`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                    body: JSON.stringify({ action: 'change_password', ...this.pwForm }),
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    this.pwForm = { current_password: '', new_password: '' };
+                    this.showToast('Password Anda berhasil diperbarui!');
+                } else {
+                    alert(json.message || 'Gagal mengubah password.');
+                }
+            } finally {
+                this.savingPw = false;
             }
         },
 

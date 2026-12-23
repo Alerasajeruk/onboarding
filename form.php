@@ -1,5 +1,6 @@
 <?php
 require_once __DIR__ . '/core/Database.php';
+Database::sendNoCacheHeaders();
 
 if (!Database::isInstalled()) {
     header('Location: install.php');
@@ -17,7 +18,7 @@ $baseUrl = Database::getBaseUrl();
     <title>Formulir Registrasi Properti — Booking.com Onboarding</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?= htmlspecialchars($baseUrl) ?>/assets/css/app.css">
+    <link rel="stylesheet" href="<?= htmlspecialchars(Database::assetUrl('assets/css/app.css')) ?>">
     <script src="https://unpkg.com/lucide@latest"></script>
     <script src="https://cdn.jsdelivr.net/npm/signature_pad@4.2.0/dist/signature_pad.umd.min.js"></script>
     <script>
@@ -25,7 +26,7 @@ $baseUrl = Database::getBaseUrl();
         window.API_BASE = <?= json_encode($baseUrl . '/api') ?>;
         window.SITE_BASE = <?= json_encode($baseUrl) ?>;
     </script>
-    <script src="<?= htmlspecialchars($baseUrl) ?>/assets/js/form-app.js"></script>
+    <script src="<?= htmlspecialchars(Database::assetUrl('assets/js/form-app.js')) ?>"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen" x-data="propertyFormApp()" x-init="init()">
@@ -34,16 +35,28 @@ $baseUrl = Database::getBaseUrl();
     <header class="sticky top-0 z-40 bg-white/95 backdrop-blur border-b border-slate-200 no-print">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
             <div class="flex items-center gap-3 min-w-0">
-                <div class="w-9 h-9 rounded-xl bg-[#003580] text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-sm">
-                    PR
-                </div>
+                <template x-if="settings.brand_logo_url">
+                    <img :src="settings.brand_logo_url" alt="Logo" class="h-9 w-auto object-contain rounded-lg shrink-0">
+                </template>
+                <template x-if="!settings.brand_logo_url">
+                    <div class="w-9 h-9 rounded-xl bg-brand text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-sm">
+                        PR
+                    </div>
+                </template>
                 <div class="min-w-0">
-                    <div class="font-bold text-slate-900 text-sm truncate" x-text="registration.property_name || 'Formulir Registrasi Properti'"></div>
-                    <div class="text-[11px] text-slate-500 truncate">Booking.com Property Data Requirement</div>
+                    <div class="font-bold text-slate-900 text-sm truncate" x-text="registration.property_name || settings.brand_name"></div>
+                    <div class="text-[11px] text-slate-500 truncate" x-text="settings.brand_tagline"></div>
                 </div>
             </div>
 
-            <div class="flex items-center gap-3 shrink-0" x-show="!loading && !loadError" x-cloak>
+            <div class="flex items-center gap-2.5 shrink-0" x-show="!loading && !loadError" x-cloak>
+                <!-- Manual Save Button -->
+                <button type="button" x-show="!registration.is_locked && !registration.is_preview"
+                        @click="performAutoSave()"
+                        class="hidden md:inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition cursor-pointer"
+                        title="Simpan Draft Sekarang">
+                    💾 Simpan
+                </button>
                 <!-- Auto-Save Pill -->
                 <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border"
                      :class="{
@@ -68,10 +81,10 @@ $baseUrl = Database::getBaseUrl();
                 <!-- Overall Progress Pill -->
                 <div class="flex items-center gap-2 bg-slate-100 px-3 py-1.5 rounded-full border border-slate-200">
                     <div class="w-16 sm:w-24 h-2 bg-slate-200 rounded-full overflow-hidden">
-                        <div class="h-full bg-[#003580] transition-all duration-300 rounded-full"
+                        <div class="h-full bg-brand transition-all duration-300 rounded-full"
                              :style="`width: ${registration.progress_percent || 0}%`"></div>
                     </div>
-                    <span class="text-xs font-bold text-[#003580]" x-text="(registration.progress_percent || 0) + '%'"></span>
+                    <span class="text-xs font-bold text-brand" x-text="(registration.progress_percent || 0) + '%'"></span>
                 </div>
             </div>
         </div>
@@ -100,6 +113,14 @@ $baseUrl = Database::getBaseUrl();
 
         <!-- Status & Notification Banners -->
         <div class="space-y-4 mb-6">
+            <!-- Admin Preview Mode Notice -->
+            <div x-show="registration.is_preview" class="bg-indigo-50 border border-indigo-200 rounded-2xl px-5 py-3.5 flex items-center justify-between gap-3 no-print">
+                <div class="text-xs text-indigo-900">
+                    <strong>👁 Mode Live Preview Admin:</strong> Anda sedang melihat tampilan terkini formulir sesuai CMS Pertanyaan &amp; Branding. Input tidak disimpan ke database.
+                </div>
+                <button type="button" onclick="window.close()" class="px-3 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-xs font-bold cursor-pointer">Tutup</button>
+            </div>
+
             <!-- Submitted / Locked Banner -->
             <div x-show="registration.is_locked" class="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div class="flex items-start gap-3">
@@ -109,8 +130,9 @@ $baseUrl = Database::getBaseUrl();
                             <span x-show="registration.status === 'verified'">Data Properti Telah Diverifikasi</span>
                             <span x-show="registration.status !== 'verified'">Formulir Berhasil Dikirim &amp; Terkunci</span>
                         </h2>
-                        <p class="text-xs text-emerald-700 mt-1">
-                            Terima kasih! Data Anda telah kami terima pada <strong x-text="registration.submitted_at || '-'"></strong>. Halaman ini sekarang dalam mode hanya-baca (Read-Only). Hubungi admin jika memerlukan perubahan data.
+                        <p class="text-xs text-emerald-700 mt-1" x-text="settings.thankyou_message"></p>
+                        <p class="text-[11px] text-emerald-600 mt-1">
+                            Waktu pengiriman: <strong x-text="registration.submitted_at || '-'"></strong> · Mode Baca (Read-Only).
                         </p>
                     </div>
                 </div>
@@ -128,23 +150,21 @@ $baseUrl = Database::getBaseUrl();
             </div>
 
             <!-- Welcome & Admin Note Banner -->
-            <div x-show="!registration.is_locked" class="bg-gradient-to-r from-[#003580] to-blue-700 rounded-2xl p-6 text-white shadow-sm">
+            <div x-show="!registration.is_locked" class="bg-brand rounded-2xl p-6 text-white shadow-sm">
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
-                        <div class="text-xs uppercase tracking-wider text-blue-200 font-semibold">Formulir Pengumpulan Data &amp; Dokumen Properti</div>
+                        <div class="text-xs uppercase tracking-wider text-white/75 font-semibold" x-text="settings.welcome_headline"></div>
                         <h1 class="text-xl sm:text-2xl font-bold mt-1">
                             Halo<span x-show="registration.client_name" x-text="', ' + registration.client_name"></span>!
                         </h1>
-                        <p class="text-sm text-blue-100 mt-1 max-w-2xl">
-                            Isi setiap kolom yang relevan dalam satu halaman ini. Seluruh isian tersimpan otomatis sehingga Anda bisa menutup dan melanjutkannya kapan saja melalui link ini.
-                        </p>
+                        <p class="text-sm text-white/90 mt-1 max-w-2xl" x-text="settings.welcome_subtext"></p>
                     </div>
                     <div class="bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-xs shrink-0">
-                        <div class="text-blue-200">Properti:</div>
+                        <div class="text-white/75">Properti:</div>
                         <div class="font-bold text-sm text-white" x-text="registration.property_name"></div>
                     </div>
                 </div>
-                <div x-show="registration.admin_note" class="mt-4 pt-3 border-t border-white/20 text-xs text-blue-100">
+                <div x-show="registration.admin_note" class="mt-4 pt-3 border-t border-white/20 text-xs text-white/90">
                     <strong>Catatan Pengantar:</strong> <span x-text="registration.admin_note"></span>
                 </div>
             </div>
@@ -182,7 +202,14 @@ $baseUrl = Database::getBaseUrl();
             <!-- Left Sticky Sidebar Navigator -->
             <aside class="hidden lg:block lg:col-span-4 xl:col-span-3 sticky top-24 no-print">
                 <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-                    <div class="text-xs font-bold uppercase tracking-wider text-slate-400 px-2 mb-3">Navigasi Bagian</div>
+                    <div class="flex items-center justify-between px-2 mb-3">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Navigasi Bagian</span>
+                        <div class="text-[10px] space-x-1.5 text-slate-500">
+                            <button type="button" @click="toggleAllSections(true)" class="hover:text-slate-900 font-semibold cursor-pointer">Buka</button>
+                            <span>·</span>
+                            <button type="button" @click="toggleAllSections(false)" class="hover:text-slate-900 font-semibold cursor-pointer">Tutup</button>
+                        </div>
+                    </div>
                     <nav class="space-y-1 max-h-[68vh] overflow-y-auto sidebar-scroll pr-1">
                         <template x-for="sec in sections" :key="sec.id">
                             <button type="button" @click="scrollToSection(sec)"
@@ -220,10 +247,16 @@ $baseUrl = Database::getBaseUrl();
                         <div @click="openSections[sec.section_key] = !openSections[sec.section_key]; activeSectionCode = sec.code"
                              class="px-6 py-5 bg-slate-50/70 border-b border-slate-200 flex items-center justify-between gap-4 cursor-pointer select-none hover:bg-slate-100/70 transition">
                             <div class="flex items-center gap-3.5 min-w-0">
-                                <div class="w-10 h-10 rounded-xl bg-[#003580] text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-sm"
+                                <div class="w-10 h-10 rounded-xl bg-brand text-white font-bold flex items-center justify-center text-sm shrink-0 shadow-sm"
                                      x-text="sec.code"></div>
                                 <div class="min-w-0">
-                                    <h2 class="text-base sm:text-lg font-bold text-slate-900" x-text="sec.title"></h2>
+                                    <div class="flex items-center gap-2 flex-wrap">
+                                        <h2 class="text-base sm:text-lg font-bold text-slate-900" x-text="sec.title"></h2>
+                                        <span x-show="getSectionCompletion(sec).complete"
+                                              class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 text-[10px] font-bold">
+                                            ✓ Lengkap
+                                        </span>
+                                    </div>
                                     <p class="text-xs text-slate-500 mt-0.5" x-show="sec.description" x-text="sec.description"></p>
                                 </div>
                             </div>
@@ -460,14 +493,20 @@ $baseUrl = Database::getBaseUrl();
                                                                     </div>
                                                                 </div>
 
-                                                                <!-- Uploaded Files List -->
+                                                                <!-- Uploaded Files List with Image Thumbnail Preview -->
                                                                 <div x-show="(files[q.field_key] || []).length > 0" class="space-y-1.5 pt-1">
                                                                     <template x-for="f in (files[q.field_key] || [])" :key="f.id">
-                                                                        <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg bg-white border border-emerald-200 text-xs">
+                                                                        <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white border border-emerald-200 text-xs">
                                                                             <a :href="SITE_BASE + '/' + f.relative_path" target="_blank"
-                                                                               class="text-emerald-700 font-medium hover:underline truncate">
-                                                                                📄 <span x-text="f.original_name"></span>
-                                                                                <span class="text-slate-400 text-[10px]" x-text="'(' + formatBytes(f.file_size) + ')'"></span>
+                                                                               class="flex items-center gap-2.5 text-emerald-700 font-medium hover:underline truncate">
+                                                                                <template x-if="(f.mime_type || '').startsWith('image/')">
+                                                                                    <img :src="SITE_BASE + '/' + f.relative_path" class="w-8 h-8 rounded object-cover border border-slate-200 shrink-0">
+                                                                                </template>
+                                                                                <template x-if="!(f.mime_type || '').startsWith('image/')">
+                                                                                    <span class="text-base">📄</span>
+                                                                                </template>
+                                                                                <span class="truncate" x-text="f.original_name"></span>
+                                                                                <span class="text-slate-400 text-[10px] shrink-0" x-text="'(' + formatBytes(f.file_size) + ')'"></span>
                                                                             </a>
                                                                             <button type="button" x-show="!registration.is_locked"
                                                                                     @click="deleteDocument(q.field_key, f.id)"
@@ -679,8 +718,8 @@ $baseUrl = Database::getBaseUrl();
                             <p class="text-xs text-slate-500">
                                 Setelah dikirim, formulir akan terkunci otomatis untuk proses verifikasi oleh tim kami.
                             </p>
-                            <button type="button" @click="submitForm()" :disabled="submitting"
-                                    class="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-[#003580] hover:bg-blue-900 disabled:opacity-60 text-white font-bold text-sm shadow-md transition cursor-pointer">
+                            <button type="button" @click="submitForm()" :disabled="submitting || registration.is_preview"
+                                    class="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-brand hover:opacity-95 disabled:opacity-60 text-white font-bold text-sm shadow-md transition cursor-pointer">
                                 <span x-show="!submitting">Kirim Formulir Registrasi →</span>
                                 <span x-show="submitting">Mengirim Data...</span>
                             </button>
@@ -691,5 +730,13 @@ $baseUrl = Database::getBaseUrl();
             </div>
         </div>
     </main>
+
+    <!-- Floating WhatsApp Help Widget (Configured from Admin Branding Settings) -->
+    <a x-show="!loading && settings.support_whatsapp" x-cloak
+       :href="getSupportWaUrl()" target="_blank"
+       class="no-print fixed bottom-5 right-5 z-40 flex items-center gap-2 px-4 py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-lg transition">
+        <span>💬</span>
+        <span x-text="settings.support_label || 'Butuh Bantuan?'"></span>
+    </a>
 </body>
 </html>

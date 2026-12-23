@@ -7,6 +7,8 @@
 require_once __DIR__ . '/../core/Database.php';
 require_once __DIR__ . '/../core/Response.php';
 require_once __DIR__ . '/../core/FormHelper.php';
+require_once __DIR__ . '/../core/Settings.php';
+require_once __DIR__ . '/../core/Auth.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     Response::jsonError('Method not allowed.', 405);
@@ -19,6 +21,41 @@ if ($token === '') {
 
 try {
     $pdo = Database::getConnection();
+    $portalSettings = Settings::getAll($pdo);
+
+    // Live Admin Preview Mode (__preview__)
+    if ($token === '__preview__') {
+        if (!Auth::isLoggedIn()) {
+            Response::jsonError('Preview hanya dapat diakses oleh Admin yang sedang login.', 403);
+        }
+        $sections = FormHelper::getActiveFormStructure($pdo, false);
+        Response::jsonSuccess([
+            'registration' => [
+                'id'                  => 0,
+                'token'               => '__preview__',
+                'property_name'       => 'Villa Contoh Preview (Mode Simulasi Admin)',
+                'client_name'         => 'Bapak/Ibu Pemilik Properti',
+                'admin_note'          => 'Ini adalah mode preview langsung dari CMS. Perubahan tidak disimpan ke database.',
+                'status'              => 'draft',
+                'is_locked'           => false,
+                'is_preview'          => true,
+                'progress_percent'    => 35,
+                'revision_note'       => null,
+                'declarant_name'      => '',
+                'declarant_date'      => date('Y-m-d'),
+                'declarant_signature' => '',
+                'submitted_at'        => null,
+                'last_autosave_at'    => null,
+            ],
+            'settings' => $portalSettings,
+            'sections' => $sections,
+            'answers'  => new stdClass(),
+            'rooms'    => [['uid' => 'room_preview1', 'room_name' => 'Deluxe Pool Villa']],
+            'rates'    => new stdClass(),
+            'files'    => new stdClass(),
+        ]);
+    }
+
     $reg = FormHelper::getRegistrationByToken($pdo, $token);
 
     if (!$reg) {
@@ -69,6 +106,7 @@ try {
             'submitted_at'        => $reg['submitted_at'],
             'last_autosave_at'    => $reg['last_autosave_at'],
         ],
+        'settings' => $portalSettings,
         'sections' => $sections,
         'answers'  => (object) $answers,
         'rooms'    => $rooms,

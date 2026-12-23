@@ -212,4 +212,22 @@ SQL;
 
         return $scheme . '://' . $host . $basePath;
     }
+
+    public static function assetUrl(string $relativePath): string
+    {
+        $clean = ltrim($relativePath, '/');
+        $fullPath = __DIR__ . '/../' . $clean;
+        $ver = is_file($fullPath) ? (string) filemtime($fullPath) : '1';
+        return self::getBaseUrl() . '/' . $clean . '?v=' . $ver;
+    }
+
+    public static function sendNoCacheHeaders(): void
+    {
+        if (!headers_sent()) {
+            header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+            header('Pragma: no-cache');
+            header('Expires: 0');
+            header('X-LiteSpeed-Cache-Control: no-cache');
+        }
+    }
 }
