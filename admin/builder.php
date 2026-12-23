@@ -121,6 +121,11 @@ $baseUrl = Database::getBaseUrl();
                     </button>
                 </div>
 
+                <div x-show="selectedSection?.section_type === 'supervisor_only'" x-cloak
+                     class="mx-5 mt-4 px-4 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs">
+                    <strong>Info:</strong> Section ini bertipe <code>supervisor_only</code> (khusus Panel Verifikasi Internal Admin), sehingga tidak ditampilkan di form pengisian properti klien. Untuk menambah pertanyaan yang tampil di form klien, pilih Section A–I atau buat Section baru.
+                </div>
+
                 <div id="questions-sortable-list" class="divide-y divide-slate-100">
                     <template x-if="questions.length === 0">
                         <div class="p-10 text-center text-xs text-slate-400">Belum ada pertanyaan pada section ini.</div>

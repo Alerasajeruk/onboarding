@@ -48,7 +48,9 @@ function propertyFormApp() {
             }
 
             try {
-                const res = await fetch(`${this.apiBase}/form_load.php?token=${encodeURIComponent(this.token)}`);
+                const res = await fetch(`${this.apiBase}/form_load.php?token=${encodeURIComponent(this.token)}&_t=${Date.now()}`, {
+                    cache: 'no-store',
+                });
                 const json = await res.json();
 
                 if (!res.ok || !json.success) {
