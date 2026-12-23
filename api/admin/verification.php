@@ -8,7 +8,8 @@ require_once __DIR__ . '/../../core/Database.php';
 require_once __DIR__ . '/../../core/Response.php';
 require_once __DIR__ . '/../../core/Auth.php';
 
-Auth::requireAdminApi();
+$admin = Auth::requireAdminApi();
+Rbac::requirePermissionApi($admin, 'registrations.verify');
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     Response::jsonError('Method not allowed.', 405);

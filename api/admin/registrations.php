@@ -9,7 +9,7 @@ require_once __DIR__ . '/../../core/Response.php';
 require_once __DIR__ . '/../../core/Auth.php';
 require_once __DIR__ . '/../../core/Uploader.php';
 
-Auth::requireAdminApi();
+$admin = Auth::requireAdminApi();
 $method = $_SERVER['REQUEST_METHOD'];
 
 try {
@@ -17,6 +17,7 @@ try {
     $baseUrl = Database::getBaseUrl();
 
     if ($method === 'GET') {
+        Rbac::requirePermissionApi($admin, 'registrations.view');
         $status = trim((string) ($_GET['status'] ?? ''));
         $search = trim((string) ($_GET['q'] ?? ''));
 
@@ -80,6 +81,7 @@ try {
     }
 
     if ($method === 'POST') {
+        Rbac::requirePermissionApi($admin, 'registrations.create');
         $input = Response::getJsonInput();
         $propertyName = trim((string) ($input['property_name'] ?? ''));
 
@@ -130,6 +132,7 @@ try {
     }
 
     if ($method === 'PUT' || $method === 'PATCH') {
+        Rbac::requirePermissionApi($admin, 'registrations.verify');
         $input  = Response::getJsonInput();
         $id     = (int) ($input['id'] ?? 0);
         $action = $input['action'] ?? '';
@@ -158,11 +161,49 @@ try {
     }
 
     if ($method === 'DELETE') {
-        $input = Response::getJsonInput();
-        $id = (int) ($input['id'] ?? ($_GET['id'] ?? 0));
+        Rbac::requirePermissionApi($admin, 'registrations.delete');
+        $input       = Response::getJsonInput();
+        $id          = (int) ($input['id'] ?? ($_GET['id'] ?? 0));
+        $deleterName = trim((string) ($input['deleter_name'] ?? ''));
+        $password    = (string) ($input['password'] ?? '');
+
         if ($id <= 0) {
             Response::jsonError('ID registrasi tidak valid.', 400);
         }
+        if ($deleterName === '' || $password === '') {
+            Response::jsonError('Nama penghapus dan password akun Anda wajib diisi untuk menghapus link.', 400);
+        }
+
+        // Verify current logged-in admin's password
+        $stmtAdmin = $pdo->prepare('SELECT id, username, password_hash FROM admins WHERE id = ? LIMIT 1');
+        $stmtAdmin->execute([$admin['id']]);
+        $adminRow = $stmtAdmin->fetch();
+        if (!$adminRow || !password_verify($password, $adminRow['password_hash'])) {
+            Response::jsonError('Password akun Anda salah. Penghapusan dibatalkan.', 403);
+        }
+
+        // Fetch target registration for audit log
+        $stmtReg = $pdo->prepare('SELECT id, property_name, token FROM registrations WHERE id = ? LIMIT 1');
+        $stmtReg->execute([$id]);
+        $regRow = $stmtReg->fetch();
+        if (!$regRow) {
+            Response::jsonError('Data registrasi tidak ditemukan.', 404);
+        }
+
+        // Record deletion audit log
+        $stmtLog = $pdo->prepare(
+            'INSERT INTO deletion_logs (registration_id, property_name, token, deleter_name, admin_id, admin_username, deleted_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)'
+        );
+        $stmtLog->execute([
+            (int) $regRow['id'],
+            $regRow['property_name'],
+            $regRow['token'],
+            $deleterName,
+            (int) $adminRow['id'],
+            $adminRow['username'],
+            date('Y-m-d H:i:s'),
+        ]);
 
         // Delete physical uploaded files first
         $stmtFiles = $pdo->prepare('SELECT relative_path FROM registration_files WHERE registration_id = ?');
@@ -174,7 +215,7 @@ try {
         $stmtDel = $pdo->prepare('DELETE FROM registrations WHERE id = ?');
         $stmtDel->execute([$id]);
 
-        Response::jsonSuccess(null, 'Data registrasi properti berhasil dihapus.');
+        Response::jsonSuccess(null, 'Data registrasi properti berhasil dihapus dan dicatat dalam log audit.');
     }
 
     Response::jsonError('Method not allowed.', 405);

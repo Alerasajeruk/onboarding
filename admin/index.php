@@ -23,6 +23,8 @@ $baseUrl = Database::getBaseUrl();
     <script>
         window.CSRF_TOKEN = <?= json_encode($csrfToken) ?>;
         window.ADMIN_API = <?= json_encode($baseUrl . '/api/admin') ?>;
+        window.ADMIN_PERMISSIONS = <?= json_encode($admin['permissions'] ?? []) ?>;
+        window.ADMIN_FULL_NAME = <?= json_encode($admin['full_name'] ?? '') ?>;
     </script>
     <script src="<?= htmlspecialchars($baseUrl) ?>/assets/js/admin-app.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.1/dist/cdn.min.js"></script>
@@ -44,14 +46,24 @@ $baseUrl = Database::getBaseUrl();
                     <a href="index.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-50 text-[#003580]">
                         Daftar Properti
                     </a>
-                    <a href="builder.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
-                        CMS Pertanyaan
-                    </a>
+                    <?php if (Rbac::hasPermission($admin, 'builder.manage')): ?>
+                        <a href="builder.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+                            CMS Pertanyaan
+                        </a>
+                    <?php endif; ?>
+                    <?php if (Rbac::hasPermission($admin, 'users.manage')): ?>
+                        <a href="users.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+                            User &amp; Role
+                        </a>
+                    <?php endif; ?>
                 </nav>
             </div>
 
             <div class="flex items-center gap-3">
-                <span class="hidden md:inline text-xs text-slate-500">Halo, <strong class="text-slate-800"><?= htmlspecialchars($admin['full_name']) ?></strong></span>
+                <span class="hidden md:inline text-xs text-slate-500">
+                    Halo, <strong class="text-slate-800"><?= htmlspecialchars($admin['full_name']) ?></strong>
+                    <span class="ml-1 px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10px] font-bold"><?= htmlspecialchars($admin['role_name'] ?? 'Admin') ?></span>
+                </span>
                 <button type="button" onclick="adminLogout()" class="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-rose-50 hover:text-rose-700 text-slate-700 text-xs font-semibold transition cursor-pointer">
                     Logout
                 </button>
@@ -74,11 +86,11 @@ $baseUrl = Database::getBaseUrl();
                 <p class="text-xs text-slate-500 mt-1">Buat link registrasi unik untuk setiap properti, bagikan ke pemilik, dan pantau hasil inputannya.</p>
             </div>
             <div class="flex items-center gap-2.5">
-                <a href="<?= htmlspecialchars($baseUrl) ?>/api/admin/export.php?all=1"
+                <a x-show="hasPerm('registrations.export')" href="<?= htmlspecialchars($baseUrl) ?>/api/admin/export.php?all=1"
                    class="px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs font-semibold shadow-sm transition">
                     ⬇ Export Semua (Excel/CSV)
                 </a>
-                <button type="button" @click="openCreateModal()"
+                <button type="button" x-show="hasPerm('registrations.create')" @click="openCreateModal()"
                         class="px-5 py-2.5 rounded-xl bg-[#003580] hover:bg-blue-900 text-white text-xs font-semibold shadow-sm transition cursor-pointer">
                     + Buat Link Registrasi Baru
                 </button>
@@ -192,11 +204,11 @@ $baseUrl = Database::getBaseUrl();
                                        class="inline-block px-3 py-1.5 rounded-lg bg-[#003580] hover:bg-blue-900 text-white font-semibold">
                                         Lihat Data
                                     </a>
-                                    <button type="button" x-show="item.is_locked" @click="openRevisionModal(item)"
+                                    <button type="button" x-show="item.is_locked && hasPerm('registrations.verify')" @click="openRevisionModal(item)"
                                             class="px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold cursor-pointer">
                                         Revisi
                                     </button>
-                                    <button type="button" @click="deleteRegistration(item)"
+                                    <button type="button" x-show="hasPerm('registrations.delete')" @click="openDeleteModal(item)"
                                             class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold cursor-pointer">
                                         Hapus
                                     </button>
@@ -303,6 +315,41 @@ $baseUrl = Database::getBaseUrl();
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <!-- MODAL: Password-Protected Delete Confirmation -->
+    <div x-show="showDeleteModal" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+        <div class="bg-white rounded-2xl border border-rose-200 shadow-xl w-full max-w-md overflow-hidden">
+            <div class="px-6 py-4 bg-rose-50 border-b border-rose-200 flex items-center justify-between">
+                <h3 class="font-bold text-rose-900 text-sm">Konfirmasi Hapus Link Registrasi</h3>
+                <button type="button" @click="showDeleteModal = false" class="text-rose-700 font-bold cursor-pointer">✕</button>
+            </div>
+            <form @submit.prevent="submitDeleteRegistration()" class="p-6 space-y-4">
+                <p class="text-xs text-slate-600 leading-relaxed">
+                    Anda akan menghapus permanen data &amp; link properti <strong class="text-slate-900" x-text="deleteTarget?.property_name"></strong> beserta seluruh dokumen legalitasnya. Aksi ini akan dicatat dalam log audit.
+                </p>
+
+                <div x-show="deleteError" class="bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold px-3 py-2.5 rounded-xl" x-text="deleteError"></div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Nama Anda (Yang Menghapus) <span class="text-rose-600">*</span></label>
+                    <input type="text" x-model="deleteForm.deleter_name" required class="form-input" placeholder="Masukkan nama lengkap Anda">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Password Akun Login Anda <span class="text-rose-600">*</span></label>
+                    <input type="password" x-model="deleteForm.password" required class="form-input" placeholder="Masukkan password untuk konfirmasi">
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" @click="showDeleteModal = false" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold cursor-pointer">Batal</button>
+                    <button type="submit" :disabled="deleting"
+                            class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer">
+                        <span x-show="!deleting">Hapus Permanen</span>
+                        <span x-show="deleting">Memverifikasi...</span>
+                    </button>
+                </div>
+            </form>
         </div>
     </div>
 

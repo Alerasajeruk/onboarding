@@ -8,7 +8,8 @@ require_once __DIR__ . '/../../core/Database.php';
 require_once __DIR__ . '/../../core/Auth.php';
 require_once __DIR__ . '/../../core/FormHelper.php';
 
-Auth::requireAdminPage('../admin/login.php');
+$admin = Auth::requireAdminPage('../admin/login.php');
+Rbac::requirePermissionPage($admin, 'registrations.export', '../admin/index.php');
 
 $pdo = Database::getConnection();
 $id = (int) ($_GET['id'] ?? 0);

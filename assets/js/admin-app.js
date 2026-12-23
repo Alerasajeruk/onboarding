@@ -42,7 +42,18 @@ function adminDashboardApp() {
         revisionNote: '',
         savingRevision: false,
 
+        // Password-Protected Delete Modal
+        showDeleteModal: false,
+        deleteTarget: null,
+        deleteForm: { deleter_name: '', password: '' },
+        deleteError: '',
+        deleting: false,
+
         toastMsg: '',
+
+        hasPerm(p) {
+            return Array.isArray(window.ADMIN_PERMISSIONS) && window.ADMIN_PERMISSIONS.includes(p);
+        },
 
         async init() {
             await this.fetchRegistrations();
@@ -167,24 +178,49 @@ function adminDashboardApp() {
             }
         },
 
-        async deleteRegistration(item) {
-            if (!confirm(`Hapus permanen data registrasi "${item.property_name}" beserta seluruh dokumen yang diupload?`)) {
+        openDeleteModal(item) {
+            this.deleteTarget = item;
+            this.deleteForm = {
+                deleter_name: window.ADMIN_FULL_NAME || '',
+                password: '',
+            };
+            this.deleteError = '';
+            this.showDeleteModal = true;
+        },
+
+        async submitDeleteRegistration() {
+            if (!this.deleteTarget || this.deleting) return;
+            if (!this.deleteForm.deleter_name.trim() || !this.deleteForm.password) {
+                this.deleteError = 'Nama penghapus dan password akun Anda wajib diisi.';
                 return;
             }
-            const res = await fetch(`${window.ADMIN_API}/registrations.php`, {
-                method: 'DELETE',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': window.CSRF_TOKEN,
-                },
-                body: JSON.stringify({ id: item.id }),
-            });
-            const json = await res.json();
-            if (res.ok && json.success) {
-                this.showToast('Registrasi properti dihapus.');
+            this.deleteError = '';
+            this.deleting = true;
+            try {
+                const res = await fetch(`${window.ADMIN_API}/registrations.php`, {
+                    method: 'DELETE',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': window.CSRF_TOKEN,
+                    },
+                    body: JSON.stringify({
+                        id: this.deleteTarget.id,
+                        deleter_name: this.deleteForm.deleter_name.trim(),
+                        password: this.deleteForm.password,
+                    }),
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    this.deleteError = json.message || 'Gagal menghapus data.';
+                    return;
+                }
+                this.showDeleteModal = false;
+                this.showToast('Registrasi properti dihapus & dicatat di log audit.');
                 await this.fetchRegistrations();
-            } else {
-                alert(json.message || 'Gagal menghapus data.');
+            } catch (e) {
+                this.deleteError = 'Terjadi kesalahan jaringan.';
+            } finally {
+                this.deleting = false;
             }
         },
 
@@ -483,6 +519,192 @@ function adminBuilderApp() {
             setTimeout(() => {
                 if (this.toastMsg === msg) this.toastMsg = '';
             }, 2500);
+        },
+    };
+}
+
+
+function adminUsersApp() {
+    return {
+        activeTab: 'users', // users | roles | logs
+        loading: true,
+        users: [],
+        roles: [],
+        allPermissions: {},
+        deletionLogs: [],
+        toastMsg: '',
+
+        // User Modal
+        showUserModal: false,
+        editingUserId: null,
+        userForm: { username: '', full_name: '', password: '', role_id: '', is_active: true },
+        savingUser: false,
+
+        // Role Modal
+        showRoleModal: false,
+        editingRoleId: null,
+        roleForm: { name: '', description: '', permissions: [] },
+        savingRole: false,
+
+        async init() {
+            await Promise.all([this.fetchRoles(), this.fetchUsers()]);
+            this.loading = false;
+        },
+
+        async fetchUsers() {
+            const res = await fetch(`${window.ADMIN_API}/users.php`);
+            if (res.status === 401) { window.location.href = 'login.php'; return; }
+            if (res.status === 403) { window.location.href = 'index.php'; return; }
+            const json = await res.json();
+            if (json.success) {
+                this.users = json.data.users || [];
+                this.deletionLogs = json.data.deletion_logs || [];
+            }
+        },
+
+        async fetchRoles() {
+            const res = await fetch(`${window.ADMIN_API}/roles.php`);
+            const json = await res.json();
+            if (json.success) {
+                this.roles = json.data.roles || [];
+                this.allPermissions = json.data.all_permissions || {};
+            }
+        },
+
+        openAddUser() {
+            this.editingUserId = null;
+            this.userForm = {
+                username: '',
+                full_name: '',
+                password: '',
+                role_id: this.roles[0]?.id || '',
+                is_active: true,
+            };
+            this.showUserModal = true;
+        },
+
+        openEditUser(u) {
+            this.editingUserId = u.id;
+            this.userForm = {
+                username: u.username,
+                full_name: u.full_name,
+                password: '',
+                role_id: u.role_id || (this.roles[0]?.id || ''),
+                is_active: !!u.is_active,
+            };
+            this.showUserModal = true;
+        },
+
+        async saveUser() {
+            if (this.savingUser) return;
+            this.savingUser = true;
+            try {
+                const isEdit = !!this.editingUserId;
+                const payload = isEdit ? { ...this.userForm, id: this.editingUserId } : this.userForm;
+                const res = await fetch(`${window.ADMIN_API}/users.php`, {
+                    method: isEdit ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                    body: JSON.stringify(payload),
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    alert(json.message || 'Gagal menyimpan user.');
+                    return;
+                }
+                this.showUserModal = false;
+                await this.fetchUsers();
+                await this.fetchRoles();
+                this.showToast(isEdit ? 'User diperbarui.' : 'User baru ditambahkan.');
+            } finally {
+                this.savingUser = false;
+            }
+        },
+
+        async deleteUser(u) {
+            if (!confirm(`Hapus user "${u.full_name}" (${u.username})?`)) return;
+            const res = await fetch(`${window.ADMIN_API}/users.php`, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                body: JSON.stringify({ id: u.id }),
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                await this.fetchUsers();
+                await this.fetchRoles();
+                this.showToast('User dihapus.');
+            } else {
+                alert(json.message || 'Gagal menghapus user.');
+            }
+        },
+
+        openAddRole() {
+            this.editingRoleId = null;
+            this.roleForm = { name: '', description: '', permissions: ['registrations.view'] };
+            this.showRoleModal = true;
+        },
+
+        openEditRole(r) {
+            this.editingRoleId = r.id;
+            this.roleForm = {
+                name: r.name,
+                description: r.description || '',
+                permissions: [...(r.permissions || [])],
+            };
+            this.showRoleModal = true;
+        },
+
+        toggleRolePerm(permKey) {
+            const idx = this.roleForm.permissions.indexOf(permKey);
+            if (idx >= 0) this.roleForm.permissions.splice(idx, 1);
+            else this.roleForm.permissions.push(permKey);
+        },
+
+        async saveRole() {
+            if (!this.roleForm.name.trim() || this.savingRole) return;
+            this.savingRole = true;
+            try {
+                const isEdit = !!this.editingRoleId;
+                const payload = isEdit ? { ...this.roleForm, id: this.editingRoleId } : this.roleForm;
+                const res = await fetch(`${window.ADMIN_API}/roles.php`, {
+                    method: isEdit ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                    body: JSON.stringify(payload),
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    alert(json.message || 'Gagal menyimpan role.');
+                    return;
+                }
+                this.showRoleModal = false;
+                await this.fetchRoles();
+                await this.fetchUsers();
+                this.showToast(isEdit ? 'Role diperbarui.' : 'Role baru ditambahkan.');
+            } finally {
+                this.savingRole = false;
+            }
+        },
+
+        async deleteRole(r) {
+            if (!confirm(`Hapus role "${r.name}"?`)) return;
+            const res = await fetch(`${window.ADMIN_API}/roles.php`, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                body: JSON.stringify({ id: r.id }),
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                await this.fetchRoles();
+                this.showToast('Role dihapus.');
+            } else {
+                alert(json.message || 'Gagal menghapus role.');
+            }
+        },
+
+        showToast(msg) {
+            this.toastMsg = msg;
+            setTimeout(() => {
+                if (this.toastMsg === msg) this.toastMsg = '';
+            }, 3000);
         },
     };
 }

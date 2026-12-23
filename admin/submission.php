@@ -9,6 +9,7 @@ if (!Database::isInstalled()) {
 }
 
 $admin = Auth::requireAdminPage('login.php');
+Rbac::requirePermissionPage($admin, 'registrations.view', 'index.php');
 $csrfToken = Auth::getCsrfToken();
 $baseUrl = Database::getBaseUrl();
 
@@ -378,16 +379,22 @@ $formatAnswer = static function ($val): string {
                         <textarea rows="2" class="form-input text-xs" x-model="revisionNote" placeholder="Opsional: jelaskan bagian yang perlu diperbaiki klien..."></textarea>
                     </div>
 
-                    <div class="space-y-2 pt-2">
-                        <button type="button" @click="submitVerification('verify')" :disabled="saving"
-                                class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition cursor-pointer">
-                            ✓ Tandai Terverifikasi (Verified)
-                        </button>
-                        <button type="button" @click="submitVerification('revision')" :disabled="saving"
-                                class="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs transition cursor-pointer">
-                            ↺ Buka Kunci &amp; Minta Revisi Klien
-                        </button>
-                    </div>
+                    <?php if (Rbac::hasPermission($admin, 'registrations.verify')): ?>
+                        <div class="space-y-2 pt-2">
+                            <button type="button" @click="submitVerification('verify')" :disabled="saving"
+                                    class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition cursor-pointer">
+                                ✓ Tandai Terverifikasi (Verified)
+                            </button>
+                            <button type="button" @click="submitVerification('revision')" :disabled="saving"
+                                    class="w-full py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold text-xs transition cursor-pointer">
+                                ↺ Buka Kunci &amp; Minta Revisi Klien
+                            </button>
+                        </div>
+                    <?php else: ?>
+                        <div class="p-3 rounded-xl bg-slate-100 text-slate-600 text-[11px] font-medium text-center">
+                            Role Anda hanya memiliki akses lihat (tanpa izin verifikasi).
+                        </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </aside>

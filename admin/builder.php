@@ -8,6 +8,7 @@ if (!Database::isInstalled()) {
 }
 
 $admin = Auth::requireAdminPage('login.php');
+Rbac::requirePermissionPage($admin, 'builder.manage', 'index.php');
 $csrfToken = Auth::getCsrfToken();
 $baseUrl = Database::getBaseUrl();
 ?>
@@ -48,6 +49,11 @@ $baseUrl = Database::getBaseUrl();
                     <a href="builder.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-blue-50 text-[#003580]">
                         CMS Pertanyaan
                     </a>
+                    <?php if (Rbac::hasPermission($admin, 'users.manage')): ?>
+                        <a href="users.php" class="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100">
+                            User &amp; Role
+                        </a>
+                    <?php endif; ?>
                 </nav>
             </div>
 

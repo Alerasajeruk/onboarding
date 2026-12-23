@@ -1,7 +1,7 @@
 <?php
 /**
  * POST /api/admin/auth.php
- * Handles Admin login and logout.
+ * Handles Admin login and logout with RBAC role loading.
  */
 
 require_once __DIR__ . '/../../core/Database.php';
@@ -29,12 +29,18 @@ if ($username === '' || $password === '') {
 
 try {
     $pdo = Database::getConnection();
-    $stmt = $pdo->prepare('SELECT id, username, password_hash, full_name FROM admins WHERE username = ? LIMIT 1');
+    Rbac::ensureSchema($pdo);
+
+    $stmt = $pdo->prepare('SELECT id, username, password_hash, full_name, is_active FROM admins WHERE username = ? LIMIT 1');
     $stmt->execute([$username]);
     $admin = $stmt->fetch();
 
     if (!$admin || !password_verify($password, $admin['password_hash'])) {
         Response::jsonError('Username atau password salah.', 401);
+    }
+
+    if (isset($admin['is_active']) && (int) $admin['is_active'] !== 1) {
+        Response::jsonError('Akun Anda sedang dinonaktifkan. Hubungi Super Admin.', 403);
     }
 
     Auth::login($admin);

@@ -14,21 +14,29 @@ class Seeder
             'questions_created' => 0,
         ];
 
-        // 1. Seed default or installer-configured Admin user
+        // 1. Seed default roles & default or installer-configured Admin user
+        require_once __DIR__ . '/Rbac.php';
+        Rbac::ensureSchema($pdo);
+
         $username = trim($adminConfig['username'] ?? 'admin');
         $password = $adminConfig['password'] ?? 'Admin123!';
         $fullName = trim($adminConfig['full_name'] ?? 'Administrator');
+
+        $stmtRole = $pdo->prepare('SELECT id FROM roles WHERE name = ? LIMIT 1');
+        $stmtRole->execute(['Super Admin']);
+        $superRoleId = $stmtRole->fetchColumn() ?: null;
 
         $stmtCheckAdmin = $pdo->prepare('SELECT id FROM admins WHERE username = ? LIMIT 1');
         $stmtCheckAdmin->execute([$username]);
         if (!$stmtCheckAdmin->fetch()) {
             $stmtInsertAdmin = $pdo->prepare(
-                'INSERT INTO admins (username, password_hash, full_name) VALUES (?, ?, ?)'
+                'INSERT INTO admins (username, password_hash, full_name, role_id, is_active) VALUES (?, ?, ?, ?, 1)'
             );
             $stmtInsertAdmin->execute([
                 $username,
                 password_hash($password, PASSWORD_DEFAULT),
                 $fullName,
+                $superRoleId,
             ]);
             $stats['admin_created'] = true;
         }

@@ -3,6 +3,8 @@
  * Session Authentication & CSRF Protection Helper for Admin CMS
  */
 
+require_once __DIR__ . '/Rbac.php';
+
 class Auth
 {
     public static function startSession(): void
@@ -36,11 +38,36 @@ class Auth
         if (!self::isLoggedIn()) {
             return null;
         }
-        return [
-            'id'        => (int) $_SESSION['admin_id'],
-            'username'  => $_SESSION['admin_username'],
-            'full_name' => $_SESSION['admin_full_name'] ?? $_SESSION['admin_username'],
-        ];
+        $id = (int) $_SESSION['admin_id'];
+        try {
+            $pdo = Database::getConnection();
+            Rbac::ensureSchema($pdo);
+            $stmt = $pdo->prepare('SELECT id, username, full_name, is_active FROM admins WHERE id = ? LIMIT 1');
+            $stmt->execute([$id]);
+            $row = $stmt->fetch();
+            if (!$row || (int) ($row['is_active'] ?? 1) !== 1) {
+                self::logout();
+                return null;
+            }
+            $rbac = Rbac::getPermissionsForAdmin($pdo, $id);
+            return [
+                'id'          => $id,
+                'username'    => $row['username'],
+                'full_name'   => $row['full_name'] ?? $row['username'],
+                'role_id'     => $rbac['role_id'],
+                'role_name'   => $rbac['role_name'],
+                'permissions' => $rbac['permissions'],
+            ];
+        } catch (Throwable $e) {
+            return [
+                'id'          => $id,
+                'username'    => $_SESSION['admin_username'],
+                'full_name'   => $_SESSION['admin_full_name'] ?? $_SESSION['admin_username'],
+                'role_id'     => null,
+                'role_name'   => 'Super Admin',
+                'permissions' => array_keys(Rbac::ALL_PERMISSIONS),
+            ];
+        }
     }
 
     public static function login(array $admin): void
