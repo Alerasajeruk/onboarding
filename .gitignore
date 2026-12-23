@@ -1,0 +1,17 @@
+# Environment & Installation Lock (Keep Hostinger server config safe!)
+config/config.php
+config/installed.lock
+
+# Local SQLite database
+database/*.sqlite
+database/*.db
+
+# Uploaded client documents (keep folder structure & .htaccess only)
+uploads/documents/*
+!uploads/documents/.gitkeep
+
+# Logs & OS & Archives
+*.zip
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,488 @@
+/**
+ * Admin CMS Alpine.js Controllers
+ */
+
+function adminLogout() {
+    fetch(`${window.ADMIN_API}/auth.php`, {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': window.CSRF_TOKEN,
+        },
+        body: JSON.stringify({ action: 'logout' }),
+    }).finally(() => {
+        window.location.href = 'login.php';
+    });
+}
+
+function adminDashboardApp() {
+    return {
+        loading: true,
+        items: [],
+        counts: { total: 0, invited: 0, draft: 0, submitted: 0, revision_needed: 0, verified: 0 },
+        searchQuery: '',
+        statusFilter: 'all',
+        searchTimer: null,
+
+        // Create Link Modal
+        showCreateModal: false,
+        creating: false,
+        createForm: {
+            property_name: '',
+            client_name: '',
+            client_whatsapp: '',
+            client_email: '',
+            admin_note: '',
+        },
+        createdLinkResult: null,
+
+        // Revision Modal
+        showRevisionModal: false,
+        revisionTarget: null,
+        revisionNote: '',
+        savingRevision: false,
+
+        toastMsg: '',
+
+        async init() {
+            await this.fetchRegistrations();
+        },
+
+        async fetchRegistrations() {
+            this.loading = true;
+            try {
+                const params = new URLSearchParams({
+                    status: this.statusFilter,
+                    q: this.searchQuery,
+                });
+                const res = await fetch(`${window.ADMIN_API}/registrations.php?${params.toString()}`);
+                if (res.status === 401) {
+                    window.location.href = 'login.php';
+                    return;
+                }
+                const json = await res.json();
+                if (json.success) {
+                    this.items = json.data.items || [];
+                    this.counts = json.data.counts || this.counts;
+                }
+            } finally {
+                this.loading = false;
+            }
+        },
+
+        onSearchInput() {
+            if (this.searchTimer) clearTimeout(this.searchTimer);
+            this.searchTimer = setTimeout(() => this.fetchRegistrations(), 300);
+        },
+
+        openCreateModal() {
+            this.createdLinkResult = null;
+            this.createForm = {
+                property_name: '',
+                client_name: '',
+                client_whatsapp: '',
+                client_email: '',
+                admin_note: '',
+            };
+            this.showCreateModal = true;
+        },
+
+        async createRegistrationLink() {
+            if (!this.createForm.property_name.trim() || this.creating) return;
+            this.creating = true;
+            try {
+                const res = await fetch(`${window.ADMIN_API}/registrations.php`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': window.CSRF_TOKEN,
+                    },
+                    body: JSON.stringify(this.createForm),
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    alert(json.message || 'Gagal membuat link registrasi.');
+                    return;
+                }
+                this.createdLinkResult = {
+                    ...json.data,
+                    client_name: this.createForm.client_name,
+                    client_whatsapp: this.createForm.client_whatsapp,
+                };
+                await this.fetchRegistrations();
+            } finally {
+                this.creating = false;
+            }
+        },
+
+        copyLink(url) {
+            navigator.clipboard.writeText(url).then(() => {
+                this.showToast('Link registrasi berhasil disalin!');
+            });
+        },
+
+        getWhatsAppShareUrl(item) {
+            let phone = String(item.client_whatsapp || '').replace(/\D/g, '');
+            if (phone.startsWith('0')) {
+                phone = '62' + phone.slice(1);
+            }
+            const greeting = item.client_name ? `Halo ${item.client_name},` : 'Halo,';
+            const text = `${greeting}\n\nBerikut adalah link formulir pendaftaran properti *${item.property_name}* untuk persiapan aktivasi Booking.com:\n\n${item.share_url}\n\nData Anda akan tersimpan otomatis saat diisi. Terima kasih!`;
+            const encoded = encodeURIComponent(text);
+            return phone ? `https://wa.me/${phone}?text=${encoded}` : `https://wa.me/?text=${encoded}`;
+        },
+
+        openRevisionModal(item) {
+            this.revisionTarget = item;
+            this.revisionNote = item.revision_note || '';
+            this.showRevisionModal = true;
+        },
+
+        async submitRevisionRequest() {
+            if (!this.revisionTarget || this.savingRevision) return;
+            this.savingRevision = true;
+            try {
+                const res = await fetch(`${window.ADMIN_API}/registrations.php`, {
+                    method: 'PUT',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-Token': window.CSRF_TOKEN,
+                    },
+                    body: JSON.stringify({
+                        id: this.revisionTarget.id,
+                        action: 'request_revision',
+                        revision_note: this.revisionNote,
+                    }),
+                });
+                const json = await res.json();
+                if (res.ok && json.success) {
+                    this.showRevisionModal = false;
+                    this.showToast('Formulir dibuka kembali untuk revisi.');
+                    await this.fetchRegistrations();
+                } else {
+                    alert(json.message || 'Gagal membuka revisi.');
+                }
+            } finally {
+                this.savingRevision = false;
+            }
+        },
+
+        async deleteRegistration(item) {
+            if (!confirm(`Hapus permanen data registrasi "${item.property_name}" beserta seluruh dokumen yang diupload?`)) {
+                return;
+            }
+            const res = await fetch(`${window.ADMIN_API}/registrations.php`, {
+                method: 'DELETE',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRF-Token': window.CSRF_TOKEN,
+                },
+                body: JSON.stringify({ id: item.id }),
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                this.showToast('Registrasi properti dihapus.');
+                await this.fetchRegistrations();
+            } else {
+                alert(json.message || 'Gagal menghapus data.');
+            }
+        },
+
+        statusBadge(status) {
+            const map = {
+                invited: { label: 'Belum Dibuka', cls: 'bg-slate-100 text-slate-600 border-slate-200' },
+                draft: { label: 'Sedang Diisi', cls: 'bg-blue-50 text-blue-700 border-blue-200' },
+                submitted: { label: 'Menunggu Verifikasi', cls: 'bg-amber-50 text-amber-700 border-amber-200' },
+                revision_needed: { label: 'Perlu Revisi', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+                verified: { label: 'Terverifikasi', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+            };
+            return map[status] || { label: status, cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+        },
+
+        showToast(msg) {
+            this.toastMsg = msg;
+            setTimeout(() => {
+                if (this.toastMsg === msg) this.toastMsg = '';
+            }, 3000);
+        },
+    };
+}
+
+function adminBuilderApp() {
+    return {
+        loading: true,
+        sections: [],
+        selectedSection: null,
+        questions: [],
+        sortableInstance: null,
+        toastMsg: '',
+
+        // Section Modal
+        showSectionModal: false,
+        editingSectionId: null,
+        secForm: { code: '', title: '', description: '', section_type: 'standard', is_active: true },
+        savingSection: false,
+
+        // Question Modal
+        showQuestionModal: false,
+        editingQuestionId: null,
+        qForm: {
+            group_label: '',
+            label: '',
+            field_type: 'text',
+            options_text: '',
+            column_span: 6,
+            placeholder: '',
+            help_text: '',
+            is_required: false,
+            is_active: true,
+            cond_field_key: '',
+            cond_value: '',
+        },
+        savingQuestion: false,
+
+        fieldTypes: [
+            { value: 'text', label: 'Teks Singkat (1 Baris)' },
+            { value: 'textarea', label: 'Teks Panjang (Paragraf)' },
+            { value: 'number', label: 'Angka' },
+            { value: 'email', label: 'Email' },
+            { value: 'phone', label: 'Nomor Telepon / WA' },
+            { value: 'url', label: 'Link URL / Google Drive' },
+            { value: 'date', label: 'Tanggal' },
+            { value: 'time', label: 'Jam (Check-in / Check-out)' },
+            { value: 'select', label: 'Dropdown (Pilihan Tunggal)' },
+            { value: 'radio_cards', label: 'Kartu Pilihan (Ya / Tidak / Opsi)' },
+            { value: 'facility_toggle', label: 'Chip Fasilitas (Ada / Tidak)' },
+            { value: 'checkbox_group', label: 'Multi-Centang (Checkbox Group)' },
+            { value: 'document_item', label: 'Dokumen + Upload File' },
+            { value: 'photo_checklist', label: 'Checklist Foto (Ada / Belum)' },
+        ],
+
+        async init() {
+            await this.fetchSections();
+            if (this.sections.length > 0) {
+                await this.selectSection(this.sections[0]);
+            }
+            this.loading = false;
+        },
+
+        async fetchSections() {
+            const res = await fetch(`${window.ADMIN_API}/sections.php`);
+            if (res.status === 401) { window.location.href = 'login.php'; return; }
+            const json = await res.json();
+            if (json.success) {
+                this.sections = json.data || [];
+                if (this.selectedSection) {
+                    const updated = this.sections.find(s => s.id === this.selectedSection.id);
+                    if (updated) this.selectedSection = updated;
+                }
+            }
+        },
+
+        async selectSection(sec) {
+            this.selectedSection = sec;
+            const res = await fetch(`${window.ADMIN_API}/questions.php?section_id=${sec.id}`);
+            const json = await res.json();
+            if (json.success) {
+                this.questions = json.data || [];
+                this.$nextTick(() => this.initSortable());
+            }
+        },
+
+        initSortable() {
+            const el = document.getElementById('questions-sortable-list');
+            if (!el || typeof window.Sortable === 'undefined') return;
+            if (this.sortableInstance) {
+                this.sortableInstance.destroy();
+            }
+            this.sortableInstance = new window.Sortable(el, {
+                handle: '.drag-handle',
+                animation: 150,
+                onEnd: async () => {
+                    const ids = Array.from(el.querySelectorAll('[data-qid]')).map(node => Number(node.dataset.qid));
+                    await fetch(`${window.ADMIN_API}/questions.php`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                        body: JSON.stringify({ action: 'reorder', ids }),
+                    });
+                    this.showToast('Urutan pertanyaan disimpan.');
+                },
+            });
+        },
+
+        // Section Modal Actions
+        openAddSection() {
+            this.editingSectionId = null;
+            this.secForm = { code: '', title: '', description: '', section_type: 'standard', is_active: true };
+            this.showSectionModal = true;
+        },
+
+        openEditSection(sec) {
+            this.editingSectionId = sec.id;
+            this.secForm = {
+                code: sec.code,
+                title: sec.title,
+                description: sec.description || '',
+                section_type: sec.section_type,
+                is_active: !!sec.is_active,
+            };
+            this.showSectionModal = true;
+        },
+
+        async saveSection() {
+            if (!this.secForm.code.trim() || !this.secForm.title.trim() || this.savingSection) return;
+            this.savingSection = true;
+            try {
+                const isEdit = !!this.editingSectionId;
+                const payload = isEdit ? { ...this.secForm, id: this.editingSectionId, action: 'update' } : this.secForm;
+                const res = await fetch(`${window.ADMIN_API}/sections.php`, {
+                    method: isEdit ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                    body: JSON.stringify(payload),
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    alert(json.message || 'Gagal menyimpan section.');
+                    return;
+                }
+                this.showSectionModal = false;
+                await this.fetchSections();
+                this.showToast(isEdit ? 'Section diperbarui.' : 'Section baru ditambahkan.');
+            } finally {
+                this.savingSection = false;
+            }
+        },
+
+        async deleteSection(sec) {
+            if (!confirm(`Hapus section "${sec.code}. ${sec.title}" beserta seluruh pertanyaannya?`)) return;
+            const res = await fetch(`${window.ADMIN_API}/sections.php`, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                body: JSON.stringify({ id: sec.id }),
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                this.selectedSection = null;
+                this.questions = [];
+                await this.fetchSections();
+                if (this.sections.length > 0) await this.selectSection(this.sections[0]);
+                this.showToast('Section dihapus.');
+            }
+        },
+
+        // Question Modal & Quick Actions
+        openAddQuestion() {
+            this.editingQuestionId = null;
+            this.qForm = {
+                group_label: '',
+                label: '',
+                field_type: 'text',
+                options_text: '',
+                column_span: 6,
+                placeholder: '',
+                help_text: '',
+                is_required: false,
+                is_active: true,
+                cond_field_key: '',
+                cond_value: '',
+            };
+            this.showQuestionModal = true;
+        },
+
+        openEditQuestion(q) {
+            this.editingQuestionId = q.id;
+            this.qForm = {
+                group_label: q.group_label || '',
+                label: q.label,
+                field_type: q.field_type,
+                options_text: Array.isArray(q.options) ? q.options.join(', ') : '',
+                column_span: Number(q.column_span || 6),
+                placeholder: q.placeholder || '',
+                help_text: q.help_text || '',
+                is_required: !!q.is_required,
+                is_active: !!q.is_active,
+                cond_field_key: q.conditional?.field_key || '',
+                cond_value: q.conditional?.value || '',
+            };
+            this.showQuestionModal = true;
+        },
+
+        async saveQuestion() {
+            if (!this.qForm.label.trim() || !this.selectedSection || this.savingQuestion) return;
+            this.savingQuestion = true;
+            try {
+                const options = this.qForm.options_text
+                    .split(/[\n,]/)
+                    .map(s => s.trim())
+                    .filter(Boolean);
+
+                const isEdit = !!this.editingQuestionId;
+                const payload = {
+                    ...this.qForm,
+                    section_id: this.selectedSection.id,
+                    options,
+                };
+                if (isEdit) payload.id = this.editingQuestionId;
+
+                const res = await fetch(`${window.ADMIN_API}/questions.php`, {
+                    method: isEdit ? 'PUT' : 'POST',
+                    headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                    body: JSON.stringify(payload),
+                });
+                const json = await res.json();
+                if (!res.ok || !json.success) {
+                    alert(json.message || 'Gagal menyimpan pertanyaan.');
+                    return;
+                }
+                this.showQuestionModal = false;
+                await this.selectSection(this.selectedSection);
+                await this.fetchSections();
+                this.showToast(isEdit ? 'Pertanyaan diperbarui.' : 'Pertanyaan baru ditambahkan.');
+            } finally {
+                this.savingQuestion = false;
+            }
+        },
+
+        async toggleQuestionFlag(q, flagName) {
+            q[flagName] = !q[flagName];
+            await fetch(`${window.ADMIN_API}/questions.php`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                body: JSON.stringify({
+                    action: 'toggle_flags',
+                    id: q.id,
+                    is_required: q.is_required,
+                    is_active: q.is_active,
+                }),
+            });
+            this.showToast('Perubahan disimpan.');
+        },
+
+        async deleteQuestion(q) {
+            const extra = q.is_system ? ' (Pertanyaan bawaan sistem — lebih disarankan menonaktifkan saja agar data lama tetap rapi.)' : '';
+            if (!confirm(`Hapus pertanyaan "${q.label}"?${extra}`)) return;
+            const res = await fetch(`${window.ADMIN_API}/questions.php`, {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': window.CSRF_TOKEN },
+                body: JSON.stringify({ id: q.id }),
+            });
+            const json = await res.json();
+            if (res.ok && json.success) {
+                await this.selectSection(this.selectedSection);
+                await this.fetchSections();
+                this.showToast('Pertanyaan dihapus.');
+            }
+        },
+
+        needsOptions(type) {
+            return ['select', 'radio_cards', 'facility_toggle', 'checkbox_group', 'photo_checklist'].includes(type);
+        },
+
+        showToast(msg) {
+            this.toastMsg = msg;
+            setTimeout(() => {
+                if (this.toastMsg === msg) this.toastMsg = '';
+            }, 2500);
+        },
+    };
+}
